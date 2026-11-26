@@ -1548,6 +1548,7 @@ export const STAFF_AM = {
   "Nothing is waiting for a decision this month.": "በዚህ ወር ውሳኔ የሚጠብቅ ነገር የለም።",
   "No attendance events in this month.": "በዚህ ወር የአቴንዳንስ ክስተት የለም።",
   "Reasonable excuse": "ተገቢ ምክንያት",
+  "Reason": "ምክንያት",
   "Overtime added. It is paid this month.": "ተጨማሪ ሰዓት ተጨምሯል። በዚህ ወር ይከፈላል።",
   "Deduction confirmed for {name}.": "ለ{name} ቅጣቱ ተረጋግጧል።",
   "{name} is not charged this time.": "{name} በዚህ ጊዜ አይቀጣም።",

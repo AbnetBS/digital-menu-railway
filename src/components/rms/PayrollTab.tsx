@@ -12,6 +12,7 @@ import {
   Plus,
   Printer,
   RefreshCw,
+  Download,
   Save,
   Settings,
   Trash2,
@@ -35,6 +36,7 @@ import HolidayManagerDialog from "@/components/rms/HolidayManagerDialog";
 import NewPersonDialog from "@/components/rms/NewPersonDialog";
 import TableScroll from "@/components/rms/TableScroll";
 import CashPayrollPanel from "@/components/rms/CashPayrollPanel";
+import { downloadSheetPdf, payrollPdfName } from "@/lib/sheet-pdf";
 
 const birr = (n: number) => new Intl.NumberFormat("en-ET", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
 /** The Excel leaves optional money cells blank when they are zero. */
@@ -108,6 +110,30 @@ export default function PayrollTab() {
   // Which sheet the printer shows. The cash button flips this for one print,
   // so the two print buttons never print each other's table.
   const [printMode, setPrintMode] = useState<"tin" | "cash">("tin");
+  const [pdfBusy, setPdfBusy] = useState(false);
+  /** Save the TIN sheet as a PDF file, built from the same markup as Print. */
+  const downloadTinPdf = async () => {
+    const sheet = document.querySelector<HTMLElement>("#fana-payroll > .print-sheet");
+    if (!sheet) {
+      setError("Open the payroll first, then download it.");
+      return;
+    }
+    setPdfBusy(true);
+    setError("");
+    try {
+      await downloadSheetPdf({
+        source: sheet,
+        shell: "tin",
+        filename: payrollPdfName(period, "tin"),
+        format: "a3",
+        orientation: "landscape",
+      });
+    } catch {
+      setError("Could not make the PDF. Use Print and choose Save as PDF instead.");
+    } finally {
+      setPdfBusy(false);
+    }
+  };
   // THE PAPER MUST BE HIS PAPER (owner, 2026-11-08, pointing at row 556 of his
   // October 2019 E.C. sheet: "in the picture i send you my system colomn also
   // need to be worked like that"). His sheet has fifteen columns; Absence,
@@ -717,6 +743,14 @@ export default function PayrollTab() {
               className="px-4 py-2.5 rounded-xl bg-white/10 text-xs font-bold"
             >
               <Printer className="w-4 h-4 inline" /> Print
+            </button>
+            <button
+              onClick={() => void downloadTinPdf()}
+              disabled={pdfBusy}
+              title="Download the TIN payroll as a PDF file"
+              className="px-4 py-2.5 rounded-xl bg-[#C9A227] text-[#21130f] text-xs font-black disabled:opacity-50"
+            >
+              <Download className="w-4 h-4 inline" /> {pdfBusy ? "Making PDF..." : "Download PDF"}
             </button>
             {/* His paper or the supervisor's proof. Off = his fifteen columns. */}
             <button

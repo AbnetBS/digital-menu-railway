@@ -66,17 +66,26 @@ export async function downloadSheetPdf(opts: SheetPdfOptions): Promise<void> {
   document.body.appendChild(shell);
 
   try {
+    // ADAPTIVE WIDTH: the page is only the paper's width, but a wide sheet
+    // (18 columns) is wider than that. Measure the real width of the table and
+    // capture the whole of it, so no column is cut. The PDF then scales the
+    // whole width onto the page, so every column is on the paper.
+    const needed = Math.max(width, Math.ceil(shell.scrollWidth) + 2);
+    shell.style.width = `${needed}px`;
+
     const { default: html2pdf } = await import("html2pdf.js");
-    await html2pdf()
-      .set({
-        margin: opts.format === "a3" ? [10, 10, 10, 10] : [12, 12, 12, 12],
-        filename: opts.filename,
-        image: { type: "jpeg", quality: 0.95 },
-        html2canvas: { scale: 2, backgroundColor: "#ffffff", useCORS: true, scrollX: 0, scrollY: 0, windowWidth: width },
-        jsPDF: { unit: "mm", format: opts.format, orientation: opts.orientation },
-      })
-      .from(shell)
-      .save();
+    const worker = html2pdf();
+    const margin: [number, number, number, number] = opts.format === "a3" ? [10, 10, 10, 10] : [12, 12, 12, 12];
+    const settings = {
+      margin,
+      filename: opts.filename,
+      image: { type: "jpeg", quality: 0.95 },
+      html2canvas: { scale: 2, backgroundColor: "#ffffff", useCORS: true, scrollX: 0, scrollY: 0, windowWidth: needed },
+      jsPDF: { unit: "mm", format: opts.format, orientation: opts.orientation },
+      // ROWS STAY WHOLE: a page break is placed between rows, never through one.
+      pagebreak: { mode: ["css", "legacy", "avoid-all"] },
+    };
+    await worker.set(settings as Parameters<typeof worker.set>[0]).from(shell).save();
   } finally {
     shell.remove();
     styleEl.remove();

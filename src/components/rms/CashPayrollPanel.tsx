@@ -1,6 +1,7 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Loader2, Pencil, Plus, Printer, Save, Trash2, TriangleAlert, UserPlus, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, Download, Loader2, Pencil, Plus, Printer, Save, Trash2, TriangleAlert, UserPlus, X } from "lucide-react";
+import { downloadSheetPdf, payrollPdfName } from "@/lib/sheet-pdf";
 import { cashSheetTitle, cashTotal, type CashPayrollRow, type CashPayrollSignoff } from "@/lib/cash-payroll";
 
 /**
@@ -59,6 +60,28 @@ export default function CashPayrollPanel({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  /** Save the cash sheet as a PDF file, built from the same markup as Print. */
+  const downloadCashPdf = async () => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    setPdfBusy(true);
+    setErr("");
+    try {
+      await downloadSheetPdf({
+        source: panel,
+        shell: "cash",
+        filename: payrollPdfName(period, "cash"),
+        format: "a4",
+        orientation: "portrait",
+      });
+    } catch {
+      setErr("Could not make the PDF. Use Print cash sheet and choose Save as PDF instead.");
+    } finally {
+      setPdfBusy(false);
+    }
+  };
   // Which row is open for an edit, and what is being typed.
   const [editing, setEditing] = useState<null | { id: number; field: "name" | "netPay"; draft: string }>(null);
   const [adding, setAdding] = useState<null | "new" | "attendance">(null);
@@ -197,7 +220,7 @@ export default function CashPayrollPanel({
   };
 
   return (
-    <div className="cash-payroll-panel bg-white text-black rounded-2xl border-2 border-violet-400">
+    <div ref={panelRef} className="cash-payroll-panel bg-white text-black rounded-2xl border-2 border-violet-400">
       {/* ── the printed cash sheet: hidden on screen, the only thing the cash
              print button leaves on the paper ───────────────────────────────── */}
       <style>{`
@@ -323,6 +346,14 @@ export default function CashPayrollPanel({
               className="px-3 py-2 rounded-xl bg-[#C9A227] text-[#21130f] text-xs font-black"
             >
               <Printer className="w-4 h-4 inline" /> Print cash sheet
+            </button>
+            <button
+              onClick={() => void downloadCashPdf()}
+              disabled={pdfBusy}
+              title="Download the cash payroll as a PDF file"
+              className="px-3 py-2 rounded-xl bg-violet-900 text-white text-xs font-black disabled:opacity-50"
+            >
+              <Download className="w-4 h-4 inline" /> {pdfBusy ? "Making PDF..." : "Download PDF"}
             </button>
           </div>
         </div>

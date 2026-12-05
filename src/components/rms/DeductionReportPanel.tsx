@@ -384,7 +384,7 @@ export default function DeductionReportPanel({
             return (
               <div
                 key={key}
-                className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2.5 ${
+                className={`flex flex-col gap-2 sm:flex-row sm:items-center rounded-xl border px-3 py-2.5 ${
                   settled
                     ? e.status === "approved"
                       ? "border-rose-900/60 bg-rose-950/20"
@@ -392,18 +392,24 @@ export default function DeductionReportPanel({
                     : "border-stone-700 bg-[#241714]"
                 }`}
               >
+                {/* Phone: the whole line wraps, so the name, the minutes and the
+                    reason are never cut off with "...". */}
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-black text-amber-100 truncate">
+                  <p className="text-sm font-black text-amber-100 break-words">
                     {decisionHeadline({ ...e, memberName: e.memberName }, today, yesterday)}
                   </p>
-                  <p className="text-[11px] font-bold text-stone-400">
+                  <p className="text-[11px] font-bold text-stone-400 break-words">
                     {e.dateEc} E.C. · {L(TYPE_LABEL[e.type])}
                     {e.label ? ` · ${e.label}` : ""}
                     {settled
                       ? ` · ${e.status === "approved" ? L("Deducted") : L("Not deducted")}`
                       : ` · ${L("waiting")}`}
-                    {e.reason ? ` · ${e.reason}` : ""}
                   </p>
+                  {e.reason && (
+                    <p className="mt-1 text-[12px] font-bold text-amber-200/90 break-words">
+                      {L("Reason")}: {e.reason}
+                    </p>
+                  )}
                 </div>
                 {data?.locked ? (
                   <span
@@ -426,7 +432,7 @@ export default function DeductionReportPanel({
                     {e.status === "approved" ? L("Deducted") : L("Not deducted")}
                   </span>
                 ) : (
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                     {e.type === "overtime" && (
                       <select
                         value={otKind[key] || (e.overtimeType as OvertimeType) || "shift"}
@@ -446,14 +452,14 @@ export default function DeductionReportPanel({
                     <button
                       onClick={() => void decide(e, "deduct")}
                       disabled={busy}
-                      className="flex items-center gap-1 bg-rose-700 hover:bg-rose-600 disabled:opacity-50 text-white text-[11px] font-black px-3 py-2 rounded-lg"
+                      className="flex flex-1 sm:flex-none items-center justify-center gap-1 bg-rose-700 hover:bg-rose-600 disabled:opacity-50 text-white text-[11px] font-black px-3 py-2 rounded-lg"
                     >
                       <Check className="w-3.5 h-3.5" /> {L(labels.confirm)}
                     </button>
                     <button
                       onClick={() => void decide(e, "dont_deduct")}
                       disabled={busy}
-                      className="flex items-center gap-1 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white text-[11px] font-black px-3 py-2 rounded-lg"
+                      className="flex flex-1 sm:flex-none items-center justify-center gap-1 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white text-[11px] font-black px-3 py-2 rounded-lg"
                     >
                       <ThumbsDown className="w-3.5 h-3.5" /> {L(labels.deny)}
                     </button>

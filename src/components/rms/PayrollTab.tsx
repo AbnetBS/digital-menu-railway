@@ -558,10 +558,6 @@ export default function PayrollTab() {
                 <div>For The Month of <b>{data?.letterhead?.monthLabel || payrollPeriodLabel(period)}</b></div>
                 <div>TIN NO&nbsp; <b>{data?.letterhead?.tin || headerDraft.tin}</b></div>
               </div>
-              <div className="gregorian-range">
-                <div>Date: <b>{data?.letterhead?.dateEc || ""} E.C.</b> ({data?.letterhead?.dateLabel || ""} G.C.)</div>
-                <div>Ethiopian month: {data?.letterhead?.periodLabel || ""} | Gregorian period: {data?.letterhead?.gregorianRange || ""}</div>
-              </div>
             </div>
             <table className="payroll-paper">
               {/*
@@ -657,12 +653,6 @@ export default function PayrollTab() {
                 </tfoot>
               )}
             </table>
-            <p className="payroll-note">
-              Total Deduction = Income tax + P.C 7% + Breakage &amp; shortage, plus whatever the supervisor approved
-              for Absence (Basic Salary / 30 a day), Late and Early out (BasicSalary / 30 / 8 / 60 a minute after the
-              role grace). Nothing is deducted until he presses Deduct on the Deduction Report; overtime is paid only
-              when he presses Add overtime. Free days and approved exceptions are not deducted.
-            </p>
             <div className="payroll-signoff">
               {[
                 ["Prepared by", data?.preparedBy],
@@ -673,7 +663,6 @@ export default function PayrollTab() {
                   <b>{label}</b>
                   <div>{name || ""}</div>
                   <div className="rule" />
-                  <div>Name / Signature / Date</div>
                 </div>
               ))}
             </div>

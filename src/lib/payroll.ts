@@ -1,4 +1,4 @@
-import { earlyOutMinutesFor, etMinutes, lateMinutesFor, parseHHMM, type RoleShift } from "@/lib/attendance";
+import { billedOtMinutes, earlyOutMinutesFor, etMinutes, lateMinutesFor, OT_MIN_STAY_MINUTES, parseHHMM, type RoleShift } from "@/lib/attendance";
 
 export type FormulaContext = Record<string, number>;
 
@@ -388,7 +388,7 @@ export function recognizedOtMinutes(shift:RoleShift|null|undefined,log:OvertimeL
  if(inShifted>=end){
   // Came in after the shift had ended. Everything he actually worked is the
   // overtime, but the 1:15 clothing/transfer buffer is still removed.
-  return worked>OT_BUFFER_MINUTES?Math.min(24*60,Math.round(worked)):0;
+  return worked>=OT_MIN_STAY_MINUTES?billedOtMinutes(worked):0;
  }
  // The role's OWN grace: a late minute inside Maximum Late Time is paid, and
  // an early minute inside Leaving Grace is paid. Only chargeable minutes are
@@ -404,8 +404,10 @@ export function recognizedOtMinutes(shift:RoleShift|null|undefined,log:OvertimeL
  const shiftLength=Math.max(0,end-start);
  const base=Math.max(0,shiftLength-late-early);
  const past=outShifted-end;
- const extra=past>OT_BUFFER_MINUTES?past:0;
- return Math.min(24*60,Math.round(base+extra));
+ // The whole stay on the day: the shift (less chargeable lateness/early leave)
+ // plus the time past its end. Under 4 hours is not overtime; 7 h or more is 8 h.
+ const stay=Math.round(base+Math.max(0,past));
+ return stay>=OT_MIN_STAY_MINUTES?billedOtMinutes(stay):0;
 }
 /** Minutes -> the hours a payroll formula multiplies, rounded like money. */
 export function minutesToHours(minutes:number):number{return Math.round(((Number(minutes)||0)/60+Number.EPSILON)*100)/100;}

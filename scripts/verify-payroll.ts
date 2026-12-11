@@ -97,26 +97,29 @@ const log = (inAt: Date, outAt: Date) => ({ clockIn: inAt, clockOut: outAt });
 pass("the owner's buffer is 1 hour 15 minutes", OT_BUFFER_MINUTES === 75);
 pass("a holiday/free-week visit must be longer than one hour", OT_MIN_WORK_MINUTES === 60);
 pass("the 30 minute arrival grace is only a fallback now", OT_ARRIVAL_GRACE_MINUTES === 30);
-pass("arriving 10 minutes late still earns the whole 9 hour shift", recognizedOtMinutes(dayShift, log(at(d15, "08:10"), at(d15, "17:00"))) === 540);
-pass("arriving 45 minutes late loses only the 15 minutes past the grace", recognizedOtMinutes(dayShift, log(at(d15, "08:45"), at(d15, "17:00"))) === 525);
-pass("the owner's 20 min grace example: 30 min late earns 7:50, not 7:30", recognizedOtMinutes({ ...freeWeekShift, lateGraceMinutes: 20 }, log(at(d15, "06:30"), at(d15, "14:00"))) === 470);
-pass("leaving one hour after the end is still not overtime", recognizedOtMinutes(dayShift, log(at(d15, "08:05"), at(d15, "18:00"))) === 540);
+pass("a 9 hour day pays 8 hours (7 h or more rule)", recognizedOtMinutes(dayShift, log(at(d15, "08:10"), at(d15, "17:00"))) === 480);
+pass("3 h 59 min is under the 4 hour minimum", recognizedOtMinutes(dayShift, log(at(d15, "08:00"), at(d15, "11:59"))) === 0);
+pass("exactly 4 hours counts, paid as the exact 4 hours", recognizedOtMinutes(dayShift, log(at(d15, "08:00"), at(d15, "12:00"))) === 240);
+pass("6 h 59 min pays the exact 419 minutes (under 7 h)", recognizedOtMinutes(dayShift, log(at(d15, "08:00"), at(d15, "14:59"))) === 419);
+pass("arriving 45 minutes late, a 7 h 45 min day, pays 8 hours", recognizedOtMinutes(dayShift, log(at(d15, "08:45"), at(d15, "17:00"))) === 480);
+pass("the owner's 20 min grace example: 7:50 worked pays 8 hours (7 h or more)", recognizedOtMinutes({ ...freeWeekShift, lateGraceMinutes: 20 }, log(at(d15, "06:30"), at(d15, "14:00"))) === 480);
+pass("leaving one hour after the end: the whole stay counts, 8 hours", recognizedOtMinutes(dayShift, log(at(d15, "08:05"), at(d15, "18:00"))) === 480);
 pass("leaving at 9:00 after an 8:00 end is inside the 1:15 buffer: no undeserved OT", recognizedOtMinutes(freeWeekShift, log(at(d15, "06:00"), at(d15, "15:00"))) === 480);
-pass("exactly 1:15 past the end still earns no extra", recognizedOtMinutes(dayShift, log(at(d15, "08:05"), at(d15, "18:15"))) === 540);
-pass("one minute past 1:15 pays every minute past the shift end", recognizedOtMinutes(dayShift, log(at(d15, "08:05"), at(d15, "18:16"))) === 616);
+pass("1:15 past the end pays 8 hours (stay of 7 h or more)", recognizedOtMinutes(dayShift, log(at(d15, "08:05"), at(d15, "18:15"))) === 480);
+pass("one minute past 1:15 still pays 8 hours (no 1:15 buffer any more)", recognizedOtMinutes(dayShift, log(at(d15, "08:05"), at(d15, "18:16"))) === 480);
 pass("a holiday visit of 45 minutes is not overtime at all", recognizedOtMinutes(dayShift, log(at(d15, "09:00"), at(d15, "09:45"))) === 0);
-pass("the owner's example: shift ends 17:00, out at 19:00, two hours past the end", recognizedOtMinutes(dayShift, log(at(d15, "08:00"), at(d15, "19:00"))) === 660);
+pass("out at 19:00 on a 08:00 day: 11 hours stay pays 8 hours", recognizedOtMinutes(dayShift, log(at(d15, "08:00"), at(d15, "19:00"))) === 480);
 pass(
   "his free week example: 12:30 to 9:00 is still the full 8 hours",
   minutesToHours(recognizedOtMinutes(freeWeekShift, log(at(d15, "06:30"), at(d15, "15:00")))) === 8
 );
-pass("a free week arrival after the grace loses only the extra lateness", recognizedOtMinutes(freeWeekShift, log(at(d15, "07:00"), at(d15, "14:00"))) === 450);
-pass("a shift across midnight measures the same way", recognizedOtMinutes(night, log(at(d15, "18:00"), at("2026-10-16", "05:00"))) === 660);
+pass("a free week arrival after the grace: 7 h or more pays 8 hours", recognizedOtMinutes(freeWeekShift, log(at(d15, "07:00"), at(d15, "14:00"))) === 480);
+pass("a shift across midnight measures the same way (9 h stay pays 8 hours)", recognizedOtMinutes(night, log(at(d15, "18:00"), at("2026-10-16", "05:00"))) === 480);
 pass("half a day with no OUT has no measured hours", recognizedOtMinutes(dayShift, { clockIn: at(d15, "08:00"), clockOut: null }) === 0);
 pass("a stored total is still honoured when the two scans were never stored", recognizedOtMinutes(dayShift, { totalMinutes: 480 }) === 480);
 pass("no role times fall back to the clocked time", recognizedOtMinutes(null, log(at(d15, "08:00"), at(d15, "16:00"))) === 480);
-pass("Shift OT itself still starts after 1:15 past the end", shiftOtMinutesFor(dayShift, at(d15, "18:15")) === 0 && shiftOtMinutesFor(dayShift, at(d15, "18:16")) === 76);
-pass("a second shift is measured by the time worked beyond the shift's own length", workedShiftOtMinutes({ label: "12 to 8", startTime: "12:00", endTime: "20:00" }, at(d15, "12:30"), at(d15, "23:30")) === 180);
+pass("Shift OT itself starts only after 6 hours past the end", shiftOtMinutesFor(dayShift, at(d15, "18:16")) === 0 && shiftOtMinutesFor(dayShift, at(d15, "23:00")) === 360);
+pass("a second shift is measured from the end of its shift (3.5 h past is not Shift OT)", workedShiftOtMinutes({ label: "12 to 8", startTime: "12:00", endTime: "20:00" }, at(d15, "12:30"), at(d15, "23:30")) === 0);
 pass("and a person who only stayed 60 minutes past the end gets no Shift OT", workedShiftOtMinutes({ label: "12 to 8", startTime: "12:00", endTime: "20:00" }, at(d15, "12:00"), at(d15, "21:00")) === 0);
 pass("overtime dates carry their weekday name", weekdayName("2026-10-28") === "Wednesday" && weekdayName("2026-10-24") === "Saturday" && weekdayName("") === "");
 /* ── 2b. the deduction starts only after the grace (owner, Oct 2026) ────── */

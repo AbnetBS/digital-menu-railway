@@ -134,7 +134,7 @@ export async function saveOvertimeRow(
  * and costs no money. Overtime that is paid is the overtime the owner (or a
  * supervisor on the keypad) types in Attendance > Overtime or in the payroll.
  */
-export const AUTO_SHIFT_OT_ENABLED = false;
+export const AUTO_SHIFT_OT_ENABLED = true;
 
 /**
  * Called with the IN and OUT the clock route just wrote. With

@@ -37,6 +37,7 @@ import NewPersonDialog from "@/components/rms/NewPersonDialog";
 import TableScroll from "@/components/rms/TableScroll";
 import CashPayrollPanel from "@/components/rms/CashPayrollPanel";
 import { downloadSheetPdf, payrollPdfName } from "@/lib/sheet-pdf";
+import OvertimeConfirmPanel from "@/components/rms/OvertimeConfirmPanel";
 
 const birr = (n: number) => new Intl.NumberFormat("en-ET", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
 /** The Excel leaves optional money cells blank when they are zero. */
@@ -100,7 +101,7 @@ export default function PayrollTab() {
   const [periodDraft, setPeriodDraft] = useState(period);
   const [data, setData] = useState<any>(null);
   const [settings, setSettings] = useState<PayrollSettings>(DEFAULT_PAYROLL_SETTINGS);
-  const [view, setView] = useState<"payroll" | "exceptions" | "settings">("payroll");
+  const [view, setView] = useState<"payroll" | "overtime" | "exceptions" | "settings">("payroll");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -381,6 +382,12 @@ export default function PayrollTab() {
         </div>
         <div className="ml-auto flex flex-wrap gap-2">
           <button
+            onClick={() => setView("overtime")}
+            className={`px-4 py-2 rounded-xl text-xs font-bold ${view === "overtime" ? "bg-[#C9A227] text-[#21130f]" : "bg-[#2C1B17]"}`}
+          >
+            Overtime confirmation
+          </button>
+          <button
             onClick={() => setView("payroll")}
             className={`px-4 py-2 rounded-xl text-xs font-bold ${view === "payroll" ? "bg-[#C9A227] text-[#21130f]" : "bg-[#2C1B17]"}`}
           >
@@ -445,7 +452,9 @@ export default function PayrollTab() {
         </div>
       )}
 
-      {view === "exceptions" ? (
+      {view === "overtime" ? (
+        <OvertimeConfirmPanel period={period} onChanged={() => load(true)} />
+      ) : view === "exceptions" ? (
         <ExceptionPanel data={data} act={act} />
       ) : view === "settings" ? (
         <div className="bg-[#2C1B17] border border-[#C9A227]/30 rounded-3xl p-5 space-y-5">

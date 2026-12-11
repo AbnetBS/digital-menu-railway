@@ -7,10 +7,8 @@ import { ensureTablesExist } from '@/db/migrate';
 import {
   type AdminSession,
   type StaffSession,
-  readAdminSession,
-  readStaffSession,
+  requireStaff,
   refreshStoreSession,
-  requireStaffOrAdmin,
 } from '@/lib/session';
 import { hashSecret } from '@/lib/auth';
 import { currentEthiopianPeriod } from '@/lib/payroll';
@@ -70,6 +68,27 @@ async function identity(
     };
   throw new UserError('Please sign in to the store', 401);
 }
+/**
+ * The store only opens for a store sign-in (name + PIN): a store manager or a
+ * stock accepter. An owner's admin session does not open it, so the page always
+ * asks for the name and PIN first.
+ */
+async function requireStoreSignIn() {
+  const guard = await requireStaff();
+  if (
+    guard.ok &&
+    (guard.session.role === 'store_manager' || guard.session.role === 'stock_accepter')
+  ) {
+    return { ok: true as const, session: guard.session };
+  }
+  return {
+    ok: false as const,
+    response: NextResponse.json(
+      { error: 'Sign in with your name and PIN', needsLogin: true },
+      { status: 401 },
+    ),
+  };
+}
 function failure(e: unknown) {
   if (e instanceof UserError)
     return NextResponse.json({ error: e.message }, { status: e.status });
@@ -111,22 +130,13 @@ export async function GET() {
   const started = performance.now();
   try {
     // Authenticate before initialising privileged schema.
-    const sessionGuard = await requireStaffOrAdmin();
-    if (!sessionGuard.ok) return sessionGuard.response;
-    const [staffSession, adminSession] = await Promise.all([
-      readStaffSession(),
-      readAdminSession(),
-    ]);
-    const isStoreStaff =
-      staffSession?.role === 'store_manager' ||
-      staffSession?.role === 'stock_accepter';
-    if (!isStoreStaff && !adminSession)
-      throw new UserError('Store access required', 403);
+    const storeGuard = await requireStoreSignIn();
+    if (!storeGuard.ok) return storeGuard.response;
+    const staffSession = storeGuard.session;
+    const adminSession = null;
     await prepare();
-    const isManager = isStoreStaff
-      ? staffSession.role === 'store_manager'
-      : true;
-    const requesterId = isStoreStaff ? staffSession.staffId : 0;
+    const isManager = staffSession.role === 'store_manager';
+    const requesterId = staffSession.staffId;
     // Store photos can be 1.5 MB each. Use left(image, 11) so PostgreSQL slices
     // only the TOAST header instead of decompressing every photo on each read,
     // and return a cacheable authenticated URL. Existing DB data stays untouched.
@@ -205,19 +215,11 @@ export async function GET() {
 export async function POST(request: Request) {
   const started = performance.now();
   try {
-    const sessionGuard = await requireStaffOrAdmin();
-    if (!sessionGuard.ok) return sessionGuard.response;
-    const [staffSession, adminSession, body] = await Promise.all([
-      readStaffSession(),
-      readAdminSession(),
-      request.json(),
-    ]);
-    if (
-      staffSession?.role !== 'store_manager' &&
-      staffSession?.role !== 'stock_accepter' &&
-      !adminSession
-    )
-      throw new UserError('Store access required', 403);
+    const storeGuard = await requireStoreSignIn();
+    if (!storeGuard.ok) return storeGuard.response;
+    const staffSession = storeGuard.session;
+    const adminSession = null;
+    const body = await request.json();
     await prepare();
     const action = text(body.action, 40);
     const client = await pool.connect();

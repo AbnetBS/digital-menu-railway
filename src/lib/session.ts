@@ -229,18 +229,21 @@ export function refreshStoreSession(
 ): NextResponse {
   const secret = getSessionSecret();
   if (!session || !secret) return response;
+  // Store and station sign-ins are session cookies; never extend them.
   if (
-    session.kind === 'staff' &&
-    !['store_manager', 'stock_accepter', 'kitchen', 'barista', 'juice'].includes(session.role)
+    session.kind === 'station_stock' ||
+    (session.kind === 'staff' && ['store_manager', 'stock_accepter'].includes(session.role))
   ) {
     return response;
   }
-  const cookieName =
-    session.kind === 'admin'
-      ? ADMIN_COOKIE
-      : session.kind === 'station_stock'
-        ? STATION_STOCK_COOKIE
-        : STAFF_COOKIE;
+  if (
+    session.kind === 'staff' &&
+    !['kitchen', 'barista', 'juice'].includes(session.role)
+  ) {
+    return response;
+  }
+  // Only admin and kitchen/bar staff sessions reach this point.
+  const cookieName = session.kind === 'admin' ? ADMIN_COOKIE : STAFF_COOKIE;
   response.cookies.set(cookieName, signToken(session, secret), {
     httpOnly: true, path: '/', maxAge: 60 * 60 * 24 * 400,
     sameSite: 'lax', secure: process.env.NODE_ENV === 'production',

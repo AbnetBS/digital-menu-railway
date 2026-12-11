@@ -81,6 +81,8 @@ export async function POST(request: Request) {
           success: true,
           staff: { id: staff.id, name: staff.name, role: staff.role, station: assignedStation },
         });
+        // No maxAge: a session cookie. Closing the browser ends it, and the store
+        // and station pages clear it on every visit, so each visit asks for the PIN.
         response.cookies.set(
           STATION_STOCK_COOKIE,
           signToken(
@@ -96,7 +98,6 @@ export async function POST(request: Request) {
           {
             httpOnly: true,
             path: "/",
-            maxAge: 60 * 60 * 24 * 400,
             sameSite: "lax",
             secure: process.env.NODE_ENV === "production",
           }
@@ -122,15 +123,17 @@ export async function POST(request: Request) {
         success: true,
         staff: { id: staff.id, name: staff.name, role: staff.role },
       });
+      // Store (manager / stock accepter) logins are session cookies: they end
+      // when the browser closes, and the store page asks for the PIN on every
+      // visit. Kitchen and bar screens keep their long-lived sign-in.
+      const storeRole = ["store_manager", "stock_accepter"].includes(staff.role);
       response.cookies.set(
         STAFF_COOKIE,
         signToken({ kind: "staff", staffId: staff.id, name: staff.name, role: staff.role, iat: Date.now() }, secret),
         {
           httpOnly: true,
           path: "/",
-          // Store and station staff asked to stay signed in between visits. Browsers
-          // cap persistent cookies; 400 days is refreshed by the session endpoint.
-          maxAge: ["store_manager", "stock_accepter", "kitchen", "barista", "juice"].includes(staff.role)
+          maxAge: storeRole ? undefined : ["kitchen", "barista", "juice"].includes(staff.role)
             ? 60 * 60 * 24 * 400 : 60 * 60 * 12,
           sameSite: "lax",
           secure: process.env.NODE_ENV === "production",

@@ -137,10 +137,14 @@ export default function StationStockPage() {
 
   const stationQueryRef = useRef('');
 
+  // Opening the station page always starts signed out: the old Stock Accepter
+  // sign-in is cleared first. Loads wait for that to finish.
+  const sessionReset = useRef<Promise<unknown> | null>(null);
   const load = useCallback(async (stationOverride?: string) => {
     const target =
       stationOverride !== undefined ? stationOverride : stationQueryRef.current;
     try {
+      if (sessionReset.current) await sessionReset.current;
       const qs = target ? `?station=${encodeURIComponent(target)}` : '';
       const r = await fetch(`/api/store/station${qs}`, { cache: 'no-store' });
       const d = await r.json();
@@ -170,6 +174,7 @@ export default function StationStockPage() {
     }
     stationQueryRef.current = fromUrl;
     setRequestedStation(fromUrl);
+    sessionReset.current = fetch('/api/staff/login?scope=station_stock', { method: 'DELETE' }).catch(() => undefined);
     void load(fromUrl);
   }, [load]);
 

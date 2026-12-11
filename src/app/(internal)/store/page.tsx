@@ -304,6 +304,9 @@ export default function StorePage() {
   const loadController = useRef<AbortController | null>(null);
   const lastLoadedAt = useRef(0);
   const signingOut = useRef(false);
+  // Opening the store always starts signed out: the old store sign-in is cleared
+  // first, so no load can reuse it. Loads wait for this to finish.
+  const sessionReset = useRef<Promise<unknown> | null>(null);
   const refreshAgain = useRef(false);
   const sendInFlight = useRef(false);
   const load = useCallback(async (silent = false) => {
@@ -317,6 +320,7 @@ export default function StorePage() {
       return loadInFlight.current;
     }
     const work = (async () => {
+      if (sessionReset.current) await sessionReset.current;
       do {
         refreshAgain.current = false;
         const epoch = loadEpoch.current;
@@ -371,6 +375,7 @@ export default function StorePage() {
     }
   }, []);
   useEffect(() => {
+    sessionReset.current = fetch('/api/staff/login', { method: 'DELETE' }).catch(() => undefined);
     void Promise.resolve().then(() => load());
     void Promise.resolve().then(() => refreshNames());
   }, [load, refreshNames]);

@@ -1,4 +1,4 @@
-import { earlyOutMinutesFor, etMinutes, lateMinutesFor, parseHHMM, type RoleShift } from "@/lib/attendance";
+import { billedOtMinutes, etMinutes, OT_MIN_STAY_MINUTES, parseHHMM, type RoleShift } from "@/lib/attendance";
 
 export type FormulaContext = Record<string, number>;
 
@@ -360,6 +360,10 @@ export const OT_MIN_WORK_MINUTES=60;
  *  the row it already has instead of rebuilding it. */
 export type OvertimeLogLike={clockIn?:Date|string|null;clockOut?:Date|string|null;totalMinutes?:number|null;clock_in?:Date|string|null;clock_out?:Date|string|null;total_minutes?:number|null};
 export function recognizedOtMinutes(shift:RoleShift|null|undefined,log:OvertimeLogLike|null|undefined):number{
+ // Free day / Holiday (owner, 2026-12-11): the IN-to-OUT interval of the day.
+ // Under 4 hours is not overtime; 4 to 7 hours is paid exactly; 7 hours or more
+ // is paid as 8 hours. The shift is not used for the interval.
+ void shift;
  if(!log)return 0;
  const clockIn=log.clockIn??log.clock_in??null;
  const clockOut=log.clockOut??log.clock_out??null;
@@ -368,44 +372,11 @@ export function recognizedOtMinutes(shift:RoleShift|null|undefined,log:OvertimeL
   // Half a day is no proof of hours. A stored total (the paper sheet's own
   // number) is still measured, so an old closed day keeps its hours.
   const stored=Math.round(Number(totalMinutes)||0);
-  return stored>0?Math.min(stored,24*60):0;
+  return stored>0?billedOtMinutes(Math.min(stored,24*60)):0;
  }
  const inM=etMinutes(clockIn),outM=etMinutes(clockOut);
- const start=parseHHMM(shift?.startTime??null),endRaw=parseHHMM(shift?.endTime??null);
- if(start===null||endRaw===null){
-  // No role times: the hours between the two scans are all we know.
-  const worked=outM>=inM?outM-inM:outM+24*60-inM;
-  return Math.min(24*60,Math.max(0,worked));
- }
- const crossesMidnight=endRaw<=start;
- const end=crossesMidnight?endRaw+24*60:endRaw;
- const inShifted=crossesMidnight&&inM<start?inM+24*60:inM;
- const outShifted=crossesMidnight&&outM<start?outM+24*60:outM;
- if(outShifted<=inShifted)return 0;
- const worked=outShifted-inShifted;
- // The 1 hour barrier: a short visit is not a worked holiday / free day.
- if(worked<OT_MIN_WORK_MINUTES)return 0;
- if(inShifted>=end){
-  // Came in after the shift had ended. Everything he actually worked is the
-  // overtime, but the 1:15 clothing/transfer buffer is still removed.
-  return worked>OT_BUFFER_MINUTES?Math.min(24*60,Math.round(worked)):0;
- }
- // The role's OWN grace: a late minute inside Maximum Late Time is paid, and
- // an early minute inside Leaving Grace is paid. Only chargeable minutes are
- // removed from the shift, so a 20 min grace with a 30 min lateness loses 10
- // minutes (8:00 becomes 7:50), exactly the owner's example.
- const roleShift: RoleShift={
-  ...(shift||{label:"",startTime:"",endTime:""}),
-  lateGraceMinutes:shift?.lateGraceMinutes??OT_ARRIVAL_GRACE_MINUTES,
-  earlyLeaveGraceMinutes:shift?.earlyLeaveGraceMinutes??0,
- };
- const late=lateMinutesFor(roleShift,inM);
- const early=earlyOutMinutesFor(roleShift,outM);
- const shiftLength=Math.max(0,end-start);
- const base=Math.max(0,shiftLength-late-early);
- const past=outShifted-end;
- const extra=past>OT_BUFFER_MINUTES?past:0;
- return Math.min(24*60,Math.round(base+extra));
+ const worked=Math.min(24*60,outM>=inM?outM-inM:outM+24*60-inM);
+ return worked>=OT_MIN_STAY_MINUTES?billedOtMinutes(worked):0;
 }
 /** Minutes -> the hours a payroll formula multiplies, rounded like money. */
 export function minutesToHours(minutes:number):number{return Math.round(((Number(minutes)||0)/60+Number.EPSILON)*100)/100;}

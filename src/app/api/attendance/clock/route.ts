@@ -17,6 +17,7 @@ import { publish, CHANNELS } from "@/lib/realtime";
 import { and, eq, sql } from "drizzle-orm";
 import { etDayKey } from "@/lib/timezone";
 import { recognizedOtMinutes } from "@/lib/payroll";
+import { recordShiftOvertimeAtClockOut } from "@/lib/attendance-overtime";
 import {
   LATE_GRACE_MINUTES,
   OFFLINE_SCAN_MAX_AGE_DAYS,
@@ -459,6 +460,21 @@ async function processClockItem(request: Request, body: Record<string, unknown>)
             .where(eq(attendanceLogs.id, existing.id))
             .returning()
         )[0];
+
+        // Shift OT of a double shift: written now, waits for the manager's
+        // confirmation in Overtime confirmation before it is paid.
+        await recordShiftOvertimeAtClockOut(
+          {
+            memberId: Number(existing.memberId),
+            date: String(existing.date),
+            logId: row.id,
+            shift: inShift,
+            shifts,
+            clockInAt: existing.clockIn,
+            clockOutAt: now,
+          },
+          tx
+        );
 
         const outTime = clockLabel(now) || "";
         const hours = hoursLabel(totalMinutes) || "";

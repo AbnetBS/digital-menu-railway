@@ -140,8 +140,8 @@ pass(
 );
 
 pass(
-  "the automatic Shift OT money is OFF (AUTO_SHIFT_OT_ENABLED === false)",
-  AUTO_SHIFT_OT_ENABLED === false
+  "automatic Shift OT is detected (AUTO_SHIFT_OT_ENABLED === true), but its money waits for the supervisor's confirmation",
+  AUTO_SHIFT_OT_ENABLED === true
 );
 
 const overtimeModule = read("src/lib/attendance-overtime.ts");

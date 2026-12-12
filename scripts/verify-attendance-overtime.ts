@@ -53,6 +53,7 @@ import {
   overtimeHoursLabel,
   overtimeMinutesFromLog,
   shiftOtMinutesFor,
+  shiftOtMinutesForDay,
   weekdayName,
   workedShiftOtMinutes,
 } from "../src/lib/attendance";
@@ -70,6 +71,7 @@ const schema = read("src/db/schema.ts");
 const migrate = read("src/db/migrate.ts");
 const overtimeApi = read("src/app/api/attendance/overtime/route.ts");
 const clockApi = read("src/app/api/attendance/clock/route.ts");
+const overtimeLibSrc = read("src/lib/attendance-overtime.ts");
 const store = read("src/lib/attendance-overtime.ts");
 const adminTab = read("src/components/rms/AttendanceTab.tsx");
 const kiosk = read("src/app/(internal)/attendance/page.tsx");
@@ -98,33 +100,53 @@ const at = (day: string, hhmm: string) => new Date(`${day}T${hhmm}:00+03:00`);
 const d15 = "2026-10-15";
 const d16 = "2026-10-16";
 
-pass("the grace is 1 hour 15 minutes (owner, 2026-10-28)", SHIFT_OT_GRACE_MINUTES === 75);
+pass("Shift OT needs at least 4 hours after the first shift ends (owner, 2026-12-11)", SHIFT_OT_GRACE_MINUTES === 240);
 pass("leaving at the end of the shift is not overtime", shiftOtMinutesFor(morning, at(d15, "17:00")) === 0);
 pass("leaving early is not overtime", shiftOtMinutesFor(morning, at(d15, "15:20")) === 0);
 pass("the owner's example: shift ends 8:00, OUT 9:00, no undeserved overtime", shiftOtMinutesFor({ label: "12 to 8", startTime: "12:00", endTime: "20:00" }, at(d15, "21:00")) === 0);
-pass("75 minutes past the end is still inside the buffer", shiftOtMinutesFor(morning, at(d15, "18:15")) === 0);
-pass("one minute past 1:15 pays the WHOLE time past the end", shiftOtMinutesFor(morning, at(d15, "18:16")) === 76);
-pass("a whole evening is measured, not capped at the grace", shiftOtMinutesFor(morning, at(d15, "21:00")) === 240);
-pass("a shift across midnight wraps like the early-out rule", shiftOtMinutesFor(night, at(d16, "05:00")) === 120);
+pass("75 minutes past the end is not Shift OT", shiftOtMinutesFor(morning, at(d15, "18:15")) === 0);
+pass("4 hours past the end pays exactly 4 hours", shiftOtMinutesFor(morning, at(d15, "21:00")) === 240);
+pass("3 h 59 min past the end is not Shift OT", shiftOtMinutesFor(morning, at(d15, "20:59")) === 0);
+pass("6 hours past the end pays the exact 6 hours (under 7 h)", shiftOtMinutesFor(morning, at(d15, "23:00")) === 360);
+pass("6 h 59 min past the end pays the exact 419 minutes (under 7 h)", shiftOtMinutesFor(morning, at(d15, "23:59")) === 419);
+pass("a whole evening is measured, and is not capped", shiftOtMinutesFor(morning, at(d15, "23:30")) === 390);
+pass("a shift across midnight wraps like the early-out rule (2 h past is not Shift OT)", shiftOtMinutesFor(night, at(d16, "05:00")) === 0);
+pass("a shift across midnight pays 8 hours from 7 h past the end", shiftOtMinutesFor(night, at(d16, "10:00")) === 480);
 pass("and an out before that midnight end is an early leave, not 22 hours", shiftOtMinutesFor(night, at(d16, "02:00")) === 0);
 pass("no shift set for the person means nothing can be measured", shiftOtMinutesFor(null, at(d15, "23:00")) === 0);
 pass("no clock-out is no overtime", shiftOtMinutesFor(morning, null) === 0);
 pass("a broken time is ignored instead of throwing", shiftOtMinutesFor(morning, "not a date" as unknown as Date) === 0);
 
 const double = { label: "12 to 8", startTime: "12:00", endTime: "20:00" };
-pass("covering a second shift measures worked time beyond the shift's own length", workedShiftOtMinutes(double, at(d15, "12:30"), at(d15, "23:30")) === 180);
-pass("a late IN inside the role grace does not steal the extra shift", workedShiftOtMinutes(double, at(d15, "12:30"), at(d15, "22:00")) === 90);
+pass("3.5 hours past the end is not Shift OT", workedShiftOtMinutes(double, at(d15, "12:30"), at(d15, "23:30")) === 0);
+pass("6.5 hours past the end pays the exact 6.5 hours", workedShiftOtMinutes(night, at(d15, "18:30"), at(d16, "09:30")) === 390);
+pass("a late IN does not change the 6 hours past the end", workedShiftOtMinutes(double, at(d15, "12:30"), at(d15, "22:00")) === 0);
 pass("one hour of changing clothes is not a second shift", workedShiftOtMinutes(double, at(d15, "12:00"), at(d15, "21:00")) === 0);
-pass("without an IN it falls back to the old end-of-shift measurement", workedShiftOtMinutes(morning, null, at(d15, "21:00")) === 240);
+pass("without an IN it is measured from the end of the shift", workedShiftOtMinutes(morning, null, at(d15, "23:30")) === 390);
 pass("overtime dates carry their weekday name (Monday, Tuesday...)", weekdayName("2026-10-26") === "Monday" && weekdayName("2026-10-27") === "Tuesday");
+
+/* ── 2b. a double shift: the IN decides the first shift, the OUT the later one */
+
+const first = { label: "Morning", startTime: "08:00", endTime: "17:00" };
+const later = { label: "Afternoon", startTime: "12:00", endTime: "20:00" };
+pass("in at 07:00 and out at 21:30 covers the afternoon: 4 h 30 min after the morning ends", shiftOtMinutesForDay([first, later], at(d15, "07:00"), at(d15, "21:30")) === 270);
+pass("out at 19:00 covers the afternoon but is under 4 h after the morning", shiftOtMinutesForDay([first, later], at(d15, "07:00"), at(d15, "19:00")) === 0);
+pass("a morning-only day has no double shift", shiftOtMinutesForDay([first], at(d15, "07:00"), at(d15, "22:00")) === 0);
+pass("in at 13:00 (afternoon) and out at 23:30 stays on the afternoon: no double shift", shiftOtMinutesForDay([first, later], at(d15, "13:00"), at(d15, "23:30")) === 0);
+const early = { label: "Early", startTime: "06:00", endTime: "12:00" };
+const late = { label: "Late", startTime: "13:00", endTime: "22:00" };
+pass("out 9 h after the early shift ends pays 8 hours (7 h or more)", shiftOtMinutesForDay([early, late], at(d15, "06:30"), at(d15, "21:00")) === 480);
+pass("out 5 h after the early shift ends pays the exact 5 hours", shiftOtMinutesForDay([early, late], at(d15, "06:30"), at(d15, "17:00")) === 300);
 
 /* ── 3. the hours a day already implies ─────────────────────────────────── */
 
-pass("an empty hours box means the day's own worked hours", overtimeMinutesFromLog({ totalMinutes: 500 }) === 500);
-pass("or, when the day was never totalled, IN to OUT", overtimeMinutesFromLog({ clockIn: at(d15, "08:00"), clockOut: at(d15, "19:30") }) === 690);
+pass("a day of 5 hours 20 minutes pays 8 hours (7 h or more rule)", overtimeMinutesFromLog({ totalMinutes: 500 }) === 480);
+pass("a day of 5 hours pays the exact time", overtimeMinutesFromLog({ totalMinutes: 300 }) === 300);
+pass("a day under 4 hours is not overtime", overtimeMinutesFromLog({ totalMinutes: 200 }) === 0);
+pass("or, when the day was never totalled, IN to OUT (11.5 h pays 8 h)", overtimeMinutesFromLog({ clockIn: at(d15, "08:00"), clockOut: at(d15, "19:30") }) === 480);
 pass("an open day (no OUT) has no default yet", overtimeMinutesFromLog({ clockIn: at(d15, "08:00"), clockOut: null }) === 0);
 pass("no scan at all is 0, so the caller must ask for a number", overtimeMinutesFromLog(null) === 0);
-pass("and a day is never longer than a day", overtimeMinutesFromLog({ totalMinutes: 10_000 }) === 24 * 60);
+pass("and a day is never longer than a day (capped, then 8 hours)", overtimeMinutesFromLog({ totalMinutes: 10_000 }) === 480);
 pass("overtime is spoken in hours and minutes", overtimeHoursLabel(91) === "1h 31m" && overtimeHoursLabel(0) === "0h 00m");
 
 /* ── 4. the table ───────────────────────────────────────────────────────── */
@@ -195,10 +217,10 @@ pass("the old plain switch still works for the device",
 pass("a day with no overtime left loses its violet mark too",
   /export async function DELETE[\s\S]*isOvertime: false/.test(overtimeApi));
 
-/* ── 7. clock-out only auto-grants overtime on registered holidays ──────── */
+/* ── 7. clock-out records double-shift OT and registered holiday OT ─────── */
 
-pass("clock-out does NOT auto-record shift overtime rows on ordinary days",
-  !clockApi.includes("recordShiftOvertimeAtClockOut") && !clockApi.includes("workedShiftOtMinutes"));
+pass("clock-out records double-shift overtime for the manager to confirm",
+  clockApi.includes("recordShiftOvertimeAtClockOut") && overtimeLibSrc.includes("export const AUTO_SHIFT_OT_ENABLED = true"));
 pass("clock-out checks registered payrollHolidays for automatic holiday overtime",
   clockApi.includes("payrollHolidays") && clockApi.includes("recognizedOtMinutes(inShift"));
 pass("the day is marked overtime on registered holiday scans or manual OT",

@@ -728,7 +728,53 @@ export const OVERTIME_SOURCE_LABELS: Record<OvertimeSource, string> = {
  * worked holiday or free day the shift itself is overtime from the first
  * minute, and only the clothing/transfer tail is ignored.
  */
-export const SHIFT_OT_GRACE_MINUTES = 75;
+export const SHIFT_OT_GRACE_MINUTES = 4 * 60;
+
+/**
+ * THE OVERTIME RULE (owner, 2026-12-11):
+ *   • Free day / Holiday: the IN-to-OUT interval of the day. Under 4 hours is
+ *     not overtime; 4 to 7 hours is paid exactly; 7 hours or more is paid as 8.
+ *   • Shift OT (double shift): the IN is closest to the first shift, the OUT is
+ *     closest to a later shift, so he worked both. The overtime is the time from
+ *     the end of the first shift to the OUT. Same 4 h / 7 h rule
+ *     (SHIFT_OT_GRACE_MINUTES is the 4 h minimum).
+ *   • When the counted time reaches 7 hours (OT_FULL_DAY_FROM_MINUTES), the
+ *     overtime is paid as a full 8 hours (OT_FULL_DAY_BILLED_MINUTES).
+ *   • Below 7 hours the exact counted time is paid.
+ * The shift is the one whose start the scan is closest to (pickShift).
+ */
+export const OT_MIN_STAY_MINUTES = 4 * 60;
+export const OT_FULL_DAY_FROM_MINUTES = 7 * 60;
+export const OT_FULL_DAY_BILLED_MINUTES = 8 * 60;
+
+/**
+ * The Shift OT of one whole day. The IN decides the first shift (pickShift).
+ * It counts only when the OUT is closest to a DIFFERENT shift, i.e. he worked
+ * the later shift too. The minutes are then the time from the end of the first
+ * shift to the OUT, under shiftOtMinutesFor.
+ */
+export function shiftOtMinutesForDay(
+  shifts: RoleShift[] | null | undefined,
+  clockInAt: Date | string | null | undefined,
+  clockOutAt: Date | string | null | undefined
+): number {
+  if (!clockInAt || !clockOutAt) return 0;
+  const inAt = clockInAt instanceof Date ? clockInAt : new Date(clockInAt);
+  const outAt = clockOutAt instanceof Date ? clockOutAt : new Date(clockOutAt);
+  if (Number.isNaN(inAt.getTime()) || Number.isNaN(outAt.getTime())) return 0;
+  const firstShift = pickShift(shifts, etMinutes(inAt));
+  const outShift = pickShift(shifts, etMinutes(outAt));
+  if (!firstShift || !outShift) return 0;
+  if (firstShift.startTime === outShift.startTime && firstShift.endTime === outShift.endTime) return 0;
+  return shiftOtMinutesFor(firstShift, outAt);
+}
+
+/** Counted minutes -> paid minutes: 7 hours or more pays 8 hours, less pays the exact time. */
+export function billedOtMinutes(counted: number): number {
+  const m = Math.round(Number(counted) || 0);
+  if (m <= 0) return 0;
+  return Math.min(24 * 60, m >= OT_FULL_DAY_FROM_MINUTES ? OT_FULL_DAY_BILLED_MINUTES : m);
+}
 
 export function isOvertimeType(value: unknown): value is OvertimeType {
   return typeof value === "string" && (OVERTIME_TYPES as readonly string[]).includes(value);
@@ -765,7 +811,9 @@ export function shiftOtMinutesFor(
   const raw = etMinutes(out);
   const outMinutes = crossesMidnight && start !== null && raw < start ? raw + 24 * 60 : raw;
   const past = outMinutes - endMinutes;
-  return past > SHIFT_OT_GRACE_MINUTES ? past : 0;
+  // Must stay at least 4 hours after the end of the first shift; 4-7 h is paid
+  // exactly, 7 h or more is paid as 8 h.
+  return past >= SHIFT_OT_GRACE_MINUTES ? billedOtMinutes(past) : 0;
 }
 
 /**
@@ -790,23 +838,10 @@ export function workedShiftOtMinutes(
   clockInAt: Date | string | null | undefined,
   clockOutAt: Date | string | null | undefined
 ): number {
-  if (!clockInAt) return shiftOtMinutesFor(shift, clockOutAt);
-  const start = parseHHMM(shift?.startTime ?? null);
-  const endRaw = parseHHMM(shift?.endTime ?? null);
-  if (start === null || endRaw === null || !clockOutAt) return 0;
-  const inAt = clockInAt instanceof Date ? clockInAt : new Date(clockInAt);
-  const outAt = clockOutAt instanceof Date ? clockOutAt : new Date(clockOutAt);
-  if (Number.isNaN(inAt.getTime()) || Number.isNaN(outAt.getTime())) return 0;
-  const inM = etMinutes(inAt);
-  const outM = etMinutes(outAt);
-  const crossesMidnight = endRaw <= start;
-  const end = crossesMidnight ? endRaw + 24 * 60 : endRaw;
-  const inShifted = crossesMidnight && inM < start ? inM + 24 * 60 : inM;
-  const outShifted = crossesMidnight && outM < start ? outM + 24 * 60 : outM;
-  if (outShifted <= inShifted) return 0;
-  const shiftLength = Math.max(0, end - start);
-  const beyond = Math.max(0, outShifted - inShifted - shiftLength);
-  return beyond > SHIFT_OT_GRACE_MINUTES ? Math.min(24 * 60, Math.round(beyond)) : 0;
+  // Shift OT is measured from the end of the shift (the clock-in only decides
+  // which shift it is, and that is done by pickShift before this is called).
+  void clockInAt;
+  return shiftOtMinutesFor(shift, clockOutAt);
 }
 
 /** "2026-10-24" -> "Saturday". Noon UTC: no time zone can move the weekday.
@@ -835,11 +870,15 @@ export function overtimeMinutesFromLog(
   if (!log) return 0;
   const cap = 24 * 60;
   const stored = Math.round(Number(log.totalMinutes) || 0);
-  if (stored > 0) return Math.min(stored, cap);
-  const inAt = log.clockIn ? new Date(log.clockIn).getTime() : NaN;
-  const outAt = log.clockOut ? new Date(log.clockOut).getTime() : NaN;
-  if (!Number.isFinite(inAt) || !Number.isFinite(outAt)) return 0;
-  return Math.max(0, Math.min(Math.round((outAt - inAt) / 60000), cap));
+  let stay = stored > 0 ? Math.min(stored, cap) : 0;
+  if (stay <= 0) {
+    const inAt = log.clockIn ? new Date(log.clockIn).getTime() : NaN;
+    const outAt = log.clockOut ? new Date(log.clockOut).getTime() : NaN;
+    if (!Number.isFinite(inAt) || !Number.isFinite(outAt)) return 0;
+    stay = Math.max(0, Math.min(Math.round((outAt - inAt) / 60000), cap));
+  }
+  // The day's stay, under the same rule: at least 4 hours, 7 h or more pays 8 h.
+  return stay >= OT_MIN_STAY_MINUTES ? billedOtMinutes(stay) : 0;
 }
 
 /** "2h 30m" for the table. Overtime is always spoken in hours and minutes. */

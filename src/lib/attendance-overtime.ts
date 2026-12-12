@@ -1,7 +1,7 @@
 import { db } from "@/db";
 import { attendanceOvertime } from "@/db/schema";
 import { and, desc, eq } from "drizzle-orm";
-import { shiftOtMinutesFor, workedShiftOtMinutes, type OvertimeSource, type OvertimeType, type RoleShift } from "@/lib/attendance";
+import { shiftOtMinutesFor, shiftOtMinutesForDay, type OvertimeSource, type OvertimeType, type RoleShift } from "@/lib/attendance";
 
 /**
  * THE OVERTIME ROWS (owner, Oct 2026) — the one place that writes
@@ -146,12 +146,14 @@ export async function recordShiftOvertimeAtClockOut(args: {
   date: string;
   logId: number;
   shift: RoleShift | null | undefined;
+  /** Every shift of the role: a day that covers the next shift counts its overtime. */
+  shifts?: RoleShift[] | null;
   clockInAt?: Date | null;
   clockOutAt: Date;
 }, client: OvertimeDb = db): Promise<number> {
   if (!AUTO_SHIFT_OT_ENABLED) return 0;
   const minutes = args.clockInAt
-    ? workedShiftOtMinutes(args.shift, args.clockInAt, args.clockOutAt)
+    ? shiftOtMinutesForDay(args.shifts?.length ? args.shifts : [args.shift as RoleShift], args.clockInAt, args.clockOutAt)
     : shiftOtMinutesFor(args.shift, args.clockOutAt);
   if (!args.memberId || minutes <= 0) return 0;
 

@@ -491,9 +491,9 @@ export default function StationStockPage() {
             <p className={`mt-2 text-xs ${muted}`}>
               No Stock Accepter account found
               {activeFilter ? ` for ${activeFilter}` : ''}. Create one in{' '}
-              <Link href="/store" className={`font-bold underline ${accent}`}>
+              <span className={`font-bold ${accent}`}>
                 Store → Stock accepters
-              </Link>
+              </span>
               .
             </p>
           )}

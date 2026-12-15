@@ -181,6 +181,9 @@
 #define LCD_ROWS      4    // ... and 4 rows
 #define LCD_SDA_PIN   21   // level shifter A1 -> B1 -> backpack SDA
 #define LCD_SCL_PIN   22   // level shifter A2 -> B2 -> backpack SCL
+// The whole screen is redrawn this often from what each row should say, so a
+// glitch (solid blocks after a loose wire or a power dip) clears by itself.
+#define LCD_REFRESH_MS 120000UL
 #define BUZZER_PIN    23
 #define GREEN_LED     18
 #define RED_LED       19
@@ -200,6 +203,13 @@ hd44780_I2Cexp lcd(LCD_I2C_ADDRESS);
 hd44780_I2Cexp lcd;   // auto-locate + auto-configure: no address is assumed
 #endif
 bool lcdReady = false;
+// Kept for the periodic redraw (lcdRedraw): what each row should say, and when
+// the screen was last redrawn. Declared up here because loop() uses them.
+char lcdWanted[LCD_ROWS][LCD_COLS + 1];
+unsigned long lastLcdRefreshMs = 0;
+// True while the screen is dark on purpose (overnight rest). A redraw must not
+// turn the backlight back on.
+bool lcdDark = false;
 
 /* True while an enrollment session is running (the Serial command and the
  * website job both set it). The LCD is never re-initialized mid-enrollment. */
@@ -943,6 +953,7 @@ void setup() {
     // Keep screen dark and silent during overnight deep-sleep timer wakes until
     // the schedule confirms the shift window (1 hour before shift) is now open.
     lcd.noBacklight();
+    lcdDark = true;
   } else {
     showLines("FANA CAFE", "Attendance", "Starting...", "");
   }
@@ -1022,6 +1033,7 @@ void setup() {
     if (scannerAlwaysOn || !restScheduleKnown || restKeptAwake ||
         (wakeEpoch != 0UL && scheduleAwaits(restWindows, restWindowCount, minuteOfAddisDay(wakeEpoch)))) {
       lcd.backlight();
+      lcdDark = false;
       showIdleScreen();
     }
   } else {
@@ -1050,6 +1062,7 @@ void loop() {
     noteWallClock();
     checkSensorHealth();
     checkLcdHealth();
+    if (lcdReady && millis() - lastLcdRefreshMs >= LCD_REFRESH_MS) lcdRedraw();
     updateScanFeedback();
     refreshIdleClock();
     if (sensorReady) {
@@ -1160,8 +1173,11 @@ static String lcdCenter(const String &text, uint8_t width) {
 
 // One full row, written only when it differs from what is already on the glass.
 static void lcdWriteRow(uint8_t row, const String &text) {
-  if (!lcdReady || row >= LCD_ROWS) return;
+  if (row >= LCD_ROWS) return;
   const String fitted = lcdFit(text, LCD_COLS);
+  for (uint8_t c = 0; c < LCD_COLS; c++) lcdWanted[row][c] = fitted[c];
+  lcdWanted[row][LCD_COLS] = '\0';
+  if (!lcdReady) return;
   if (fitted == String(lcdShown[row])) return; // no change on this row: no flicker
   lcd.setCursor(0, row);
   lcd.print(fitted);
@@ -1183,15 +1199,42 @@ bool startLcd() {
   }
   lcdReady = true;
   lcd.backlight();
+  lcdDark = false;
   lcd.clear();
   // The glass is blank now: remember that, so the first draw writes every row.
   for (uint8_t r = 0; r < LCD_ROWS; r++) {
     for (uint8_t c = 0; c < LCD_COLS; c++) lcdShown[r][c] = ' ';
     lcdShown[r][LCD_COLS] = '\0';
+    for (uint8_t c = 0; c < LCD_COLS; c++) lcdWanted[r][c] = ' ';
+    lcdWanted[r][LCD_COLS] = '\0';
   }
   Serial.print("20x4 LCD ready, backpack found at I2C address 0x");
   Serial.println(lcd.getProp(hd44780_I2Cexp::Prop_addr), HEX);
   return true;
+}
+
+// Redraws the whole screen from lcdWanted. Outside enrollment the controller is
+// set up again first (hd44780 begin), which clears a stuck state left by a loose
+// wire or a power dip. If that setup fails the LCD is marked missing, and
+// checkLcdHealth tries again every 10 s. During enrollment the rows are only
+// rewritten, so the captures are not interrupted.
+void lcdRedraw() {
+  if (!lcdReady) return;
+  lastLcdRefreshMs = millis();
+  if (!enrollmentActive) {
+    if (lcd.begin(LCD_COLS, LCD_ROWS)) {
+      lcdReady = false;
+      Serial.println("LCD lost during refresh: will retry");
+      return;
+    }
+    if (!lcdDark) lcd.backlight();
+  }
+  for (uint8_t r = 0; r < LCD_ROWS; r++) {
+    lcd.setCursor(0, r);
+    lcd.print(lcdWanted[r]);
+    for (uint8_t c = 0; c < LCD_COLS; c++) lcdShown[r][c] = lcdWanted[r][c];
+    lcdShown[r][LCD_COLS] = '\0';
+  }
 }
 
 // While the LCD is missing, look for it again every 10 s (loose wire, late
@@ -1470,6 +1513,7 @@ void goRest(uint32_t sleepMs, uint16_t wakeMinute) {
     lcd.clear();
     lcd.noDisplay();
     lcd.noBacklight();   // a dark screen, not a frozen one
+    lcdDark = true;
   }
   esp_sleep_enable_timer_wakeup((uint64_t)sleepMs * 1000ULL);
   esp_deep_sleep_start();
@@ -1498,6 +1542,7 @@ void maybeRest() {
     if (lcdReady) {
       lcd.display();
       lcd.backlight();
+      lcdDark = false;
     }
     return;
   }
@@ -1516,6 +1561,7 @@ void maybeRest() {
     if (lcdReady) {
       lcd.display();
       lcd.backlight();
+      lcdDark = false;
     }
     return;
   }
